@@ -15,6 +15,9 @@ export const inEnglish = (url: string): string => {
   return u.toString();
 };
 const FLOW_HOSTS = /^https:\/\/(flow\.google\.com|labs\.google\/fx)/;
+// A project's address is flow.google.com/project/<uuid>. getFlowState's `inProject` and getFlowPage's choice of tab ask
+// the same question of the same address, so the test lives here only and both read it from here.
+export const isProjectUrl = (url: string): boolean => /\/project\//.test(url);
 export const HOME_DIR = process.env.FLOW_MCP_HOME ?? join(homedir(), ".flow-mcp");
 export const PROFILE_DIR = join(HOME_DIR, "chrome-profile");
 export const CDP_PORT = Number(process.env.FLOW_MCP_CDP_PORT ?? 9333);
@@ -82,7 +85,12 @@ export async function getFlowPage(): Promise<Page> {
   const b = await getBrowser();
   const context = b.contexts()[0];
   if (!context) throw new Error("Chrome has no browser context; restart the Flow Chrome window.");
-  const existing = context.pages().find((p) => FLOW_HOSTS.test(p.url()));
+  // The dedicated Chrome usually has more than one Flow tab open: the home page the window started on plus the project
+  // being worked on. Taking the first tab that matched picked whichever Chrome happened to list first, so a project
+  // open in the second tab was invisible: flow_status answered `inProject: false` with "no project is open" and every
+  // tool that checks that state refused (2026-12-08). A project tab wins; any other Flow tab is only the fallback.
+  const flowPages = context.pages().filter((p) => FLOW_HOSTS.test(p.url()));
+  const existing = flowPages.find((p) => isProjectUrl(p.url())) ?? flowPages[0];
   if (existing) {
     await ensureEnglish(existing);
     return existing;

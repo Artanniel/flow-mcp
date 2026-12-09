@@ -742,3 +742,13 @@ The preview tool could not read the project while it lived in ~/Desktop; check t
   scene), tile menu and the Download submenu (1K/2K; 4K disabled). The left menu of a project with no videos or
   uploads shows no Videos/Uploads entries, plus a new `Create tool`. Checked with a test MCP: lengths quoted 21
   (Omni 1.2 7 s 720p), 14 (12 s 360p) and 10 (Omni 1.1 6 s) with max_credits 0, and a free image made end to end; then a 5-image agent batch (5 of 5 from the agent, in order, agent off and confirm back on Always afterwards, 0 credits) and one paid Omni 1.2 Flash clip, 3 s at 360p for 3 credits (the user's OK): 360x640, 3.0 s with sound, clean at 8 frames a second.
+- WRONG FLOW TAB (2026-12-08): getFlowPage took `pages().find(FLOW_HOSTS)`, the first Flow tab Chrome happened to list,
+  with no preference. With two Flow tabs open - the home page the window launches on plus the project being worked on -
+  it could hand back the home tab, so flow_status answered `inProject: false` with "Signed in, but no project is open"
+  while the project sat open in the next tab, and every tool guarded by `!state.inProject` refused. It now prefers a
+  tab whose address holds `/project/`, falling back to any Flow tab and then to a new one; the `/project/` test is
+  `isProjectUrl` in chrome.ts, which getFlowState's `inProject` reads too instead of its own copy of the regex.
+  Verified live against the running Chrome with the home tab listed FIRST: the old rule picked the home tab
+  (inProject false), the new one the project, and flow_status over stdio from a test MCP (port 8799, scratch home)
+  returned `inProject: true`. Flow's home address navigates itself into the most recent project after a moment, so a
+  "home tab" is not always still the home tab when you look again.
