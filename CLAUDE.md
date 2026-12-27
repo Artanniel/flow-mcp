@@ -742,3 +742,15 @@ The preview tool could not read the project while it lived in ~/Desktop; check t
   scene), tile menu and the Download submenu (1K/2K; 4K disabled). The left menu of a project with no videos or
   uploads shows no Videos/Uploads entries, plus a new `Create tool`. Checked with a test MCP: lengths quoted 21
   (Omni 1.2 7 s 720p), 14 (12 s 360p) and 10 (Omni 1.1 6 s) with max_credits 0, and a free image made end to end; then a 5-image agent batch (5 of 5 from the agent, in order, agent off and confirm back on Always afterwards, 0 credits) and one paid Omni 1.2 Flash clip, 3 s at 360p for 3 credits (the user's OK): 360x640, 3.0 s with sound, clean at 8 frames a second.
+- CAPTION CORRECTIONS LOST TO PUNCTUATION AND CAPITALS (2026-12-27, the user found it on POV-CASA10-v3/scene-01.mp4).
+  timedWords decided "nothing to correct" with the ALIGNMENT's `norm`, which lowercases and strips every mark on
+  purpose (its job there is to pair words up): norm("C.A.S.A.") === norm("Casa") and norm("virou") === norm("Virou"),
+  so a correction of nothing but a capital or the dots inside a word read as unchanged and was dropped in silence -
+  the film came out with the misheard words burned in and flow_captions showed the heard transcript with no warning
+  (the two renders were byte for byte the same). The only way through was a "\n" in the text, which forces a caption
+  break of its own. Now `sameWords` (exported) compares the words AS WRITTEN, ignoring only runs of spaces (all
+  spacing for ja/zh/th..., where words are joined with nothing) and never a line break, and the result carries
+  `correction: "applied" | "no_change"` so a text that really did match says so. Checked end to end on that clip:
+  "virou" -> "Virou", "Comenta. C.A.S.A. 10." -> "Comenta Casa 10", burned in and in the .srt.
+  First unit tests in the repo: `npm test` (tsc, then node --test over test/*.test.mjs). It needs nothing but Node -
+  timedWords takes the word timings as an argument, so no Chrome, ffmpeg or speech model is involved.

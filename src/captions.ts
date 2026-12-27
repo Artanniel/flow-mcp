@@ -486,6 +486,19 @@ export async function transcribe(video: string, language = "auto"): Promise<Tran
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, "");
 
+// Is the text the user sent back the very same words the model heard, so there is nothing to correct?
+// Judged on the words AS WRITTEN. `norm` above is deliberately aggressive - it drops case and punctuation so that
+// alignText can pair words up - and using it here meant norm("C.A.S.A.") === norm("Casa") and norm("virou") ===
+// norm("Virou"): a correction of nothing but a capital or the dots inside a word read as "unchanged" and was thrown
+// away without a word, and the film came out with the misheard words burned in (POV-CASA10-v3, 2026-12-27).
+// Only spacing is ignored, because the panel's box wraps and pads freely; a line break is NOT, it forces a new caption.
+export function sameWords(heard: string, edited: string, lang = "en"): boolean {
+  if (edited.includes("\n")) return false;
+  // Written without spaces (ja, zh, th...), the words are joined with nothing, so spacing there is meaningless.
+  const flat = (s: string) => (UNSPACED.has(lang) ? s.replace(/\s+/gu, "") : s.trim().replace(/\s+/gu, " "));
+  return flat(edited) === flat(heard);
+}
+
 // Lines up a corrected transcript with the timed one. Every word that still matches keeps its timing; new or changed
 // words are spread evenly over the gap they fill, so fixing "flo" to "Flow" or adding a missed word just works.
 export function alignText(timed: Word[], text: string, lang = "en"): Word[] {
@@ -756,19 +769,21 @@ async function withPage<T>(width: number, height: number, html: string, use: (pa
 
 const pickColor = (o: CaptionOptions) => (o.color && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : CAPTION_STYLES[o.style].color);
 
-async function timedWords(video: string, o: CaptionOptions): Promise<{ transcript: Transcript; words: Word[] }> {
+// `correction` tells the caller what became of the `text` they passed; it is absent when they passed none.
+export type Correction = "applied" | "no_change";
+
+export async function timedWords(video: string, o: CaptionOptions): Promise<{ transcript: Transcript; words: Word[]; correction?: Correction }> {
   const given = o.words?.filter((w) => w.text.trim() && Number.isFinite(w.start) && Number.isFinite(w.end)).sort((p, q) => p.start - q.start);
   const transcript: Transcript = given?.length
     ? { words: given, text: given.map((w) => w.text).join(" "), language: o.language && o.language !== "auto" ? o.language : "en", model: "given timings" }
     : await transcribe(video, o.language ?? "auto");
-  const edited = o.text?.trim();
-  // "Unchanged" is judged word by word. Comparing with every space removed made "your iced" equal the misheard
-  // "youriced", so a correction that only splits a run-together word was silently thrown away. Only the languages
-  // written without spaces compare that way.
-  const flat = (s: string) =>
-    UNSPACED.has(transcript.language) ? norm(s.replace(/\s+/g, "")) : s.split(/\s+/).map(norm).filter(Boolean).join(" ");
-  const same = edited !== undefined && flat(edited) === flat(transcript.text) && !edited.includes("\n");
-  return { transcript, words: edited && !same ? alignText(transcript.words, edited, transcript.language) : transcript.words };
+  const edited = o.text?.trim() || undefined;
+  const same = edited !== undefined && sameWords(transcript.text, edited, transcript.language);
+  return {
+    transcript,
+    words: edited && !same ? alignText(transcript.words, edited, transcript.language) : transcript.words,
+    ...(edited === undefined ? {} : { correction: same ? ("no_change" as const) : ("applied" as const) }),
+  };
 }
 
 // One still of the real video with the real captions on it, so the panel shows exactly what will be made.
@@ -814,6 +829,9 @@ export interface CaptionResult {
   transcript: string;
   language: string;
   model: string;
+  // "no_change" means the words passed as `text` were the heard words exactly, so nothing was corrected. It used to
+  // happen silently, and with a `norm` that ignored case and punctuation it happened to real corrections too.
+  correction?: Correction;
 }
 
 // The tool and the panel always pass a size and position, but a direct caller may not: without them the page got no
@@ -823,7 +841,7 @@ const withDefaults = (o: CaptionOptions): CaptionOptions => ({ ...o, size: o.siz
 export async function burnCaptions(video: string, opts: CaptionOptions, output: string): Promise<CaptionResult> {
   const o = withDefaults(opts);
   const info = await probe(video);
-  const { transcript, words } = await timedWords(video, o);
+  const { transcript, words, correction } = await timedWords(video, o);
   const lang = transcript.language;
   const sep = joiner(lang);
   const { pages, states } = layout(words, o.style, info.width, info.height, o.size, lettersOf(o), o.lead ?? LEAD, lang);
@@ -888,7 +906,7 @@ export async function burnCaptions(video: string, opts: CaptionOptions, output: 
         })
         .join("\n"),
     );
-    return { output, srt, captions: pages.length, words: words.length, duration: info.duration, transcript: words.map((w) => w.text).join(sep), language: lang, model: transcript.model };
+    return { output, srt, captions: pages.length, words: words.length, duration: info.duration, transcript: words.map((w) => w.text).join(sep), language: lang, model: transcript.model, ...(correction ? { correction } : {}) };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
